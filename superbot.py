@@ -1,5 +1,5 @@
-from telegram.ext import Updater, CommandHandler, MessageHandler, Filters, CallbackContext
 from telegram import ChatPermissions, Update
+from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters, ContextTypes
 import logging
 
 # =========================
@@ -21,97 +21,94 @@ logging.basicConfig(
 # =========================
 # Туслах функц
 # =========================
-def is_admin(update: Update, user_id: int):
+async def is_admin(update: Update, user_id: int) -> bool:
     """Зөвхөн админ хэрэглэгчид команд ажиллуулах эрхтэй болгоно"""
-    chat_administrators = update.effective_chat.get_administrators()
+    chat_administrators = await update.effective_chat.get_administrators()
     admin_ids = [admin.user.id for admin in chat_administrators]
     return user_id in admin_ids
 
 # =========================
 # Командууд
 # =========================
-def start(update: Update, context: CallbackContext):
-    update.message.reply_text("🚀 SuperBot ажиллаж байна!")
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🚀 SuperBot ажиллаж байна!")
 
-def welcome(update: Update, context: CallbackContext):
+async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Шинээр орсон гишүүдийг зөвхөн Welcome topic дотор угтах"""
     for member in update.message.new_chat_members:
         msg = f"👋 Сайн байна уу {member.first_name}! Группэд тавтай морил.\n\n❗️Дүрмийг мөрдөөрэй."
-        
-        # Welcome topic руу илгээх
-        context.bot.send_message(
+        await context.bot.send_message(
             chat_id=update.effective_chat.id,
             text=msg,
             message_thread_id=WELCOME_TOPIC_ID
         )
-
-        # Лог руу мэдээлэл
-        context.bot.send_message(
+        await context.bot.send_message(
             LOG_CHAT_ID,
             f"📥 {member.first_name} группд нэгдлээ."
         )
 
-def rule(update: Update, context: CallbackContext):
+async def rule(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Зөвхөн админ /rule гэж бичихэд rule topic-д дүрмийг харуулах"""
     user_id = update.message.from_user.id
-    if not is_admin(update, user_id):
-        return update.message.delete()  # Админ бус хэрэглэгч устгах
+    if not await is_admin(update, user_id):
+        await update.message.delete()
+        return
 
     msg = "⚠️ Дүрмүүд:\n\n1. Хүндэтгэлтэй харилцана.\n2. Спам бичихгүй.\n3. Бусад хэрэглэгчдийг доромжлохгүй.\n4. Бүх шийдвэр админд захирагдана."
-    context.bot.send_message(
+    await context.bot.send_message(
         chat_id=update.effective_chat.id,
         text=msg,
         message_thread_id=RULE_TOPIC_ID
     )
-    update.message.delete()  # Комманд бичигдсэн мессежийг устгах
+    await update.message.delete()
 
-def ban(update: Update, context: CallbackContext):
-    """Хэрэглэгчийг бан хийх"""
-    if not is_admin(update, update.message.from_user.id):
-        return update.message.reply_text("⛔️ Энэ командыг зөвхөн админ ашиглаж чадна!")
+async def ban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.message.from_user.id):
+        await update.message.reply_text("⛔️ Энэ командыг зөвхөн админ ашиглаж чадна!")
+        return
     if update.message.reply_to_message:
         user_id = update.message.reply_to_message.from_user.id
-        context.bot.kick_chat_member(update.effective_chat.id, user_id)
-        update.message.reply_text("🚫 Хэрэглэгчийг ban хийлээ.")
-        context.bot.send_message(LOG_CHAT_ID, f"🚫 {user_id} ban хийгдлээ.")
+        await context.bot.ban_chat_member(update.effective_chat.id, user_id)
+        await update.message.reply_text("🚫 Хэрэглэгчийг ban хийлээ.")
+        await context.bot.send_message(LOG_CHAT_ID, f"🚫 {user_id} ban хийгдлээ.")
     else:
-        update.message.reply_text("Reply хийсэн хэрэглэгч байхгүй байна!")
+        await update.message.reply_text("Reply хийсэн хэрэглэгч байхгүй байна!")
 
-def unban(update: Update, context: CallbackContext):
-    """Ban-г цуцлах"""
-    if not is_admin(update, update.message.from_user.id):
-        return update.message.reply_text("⛔️ Зөвхөн админ!")
+async def unban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.message.from_user.id):
+        await update.message.reply_text("⛔️ Зөвхөн админ!")
+        return
     if context.args:
-        user_id = context.args[0]
-        context.bot.unban_chat_member(update.effective_chat.id, user_id)
-        update.message.reply_text("✅ Хэрэглэгчийг unban хийлээ.")
-        context.bot.send_message(LOG_CHAT_ID, f"✅ {user_id} unban хийгдлээ.")
+        user_id = int(context.args[0])
+        await context.bot.unban_chat_member(update.effective_chat.id, user_id)
+        await update.message.reply_text("✅ Хэрэглэгчийг unban хийлээ.")
+        await context.bot.send_message(LOG_CHAT_ID, f"✅ {user_id} unban хийгдлээ.")
     else:
-        update.message.reply_text("Хэрэглэгчийн ID-г оруул!")
+        await update.message.reply_text("Хэрэглэгчийн ID-г оруул!")
 
-def mute(update: Update, context: CallbackContext):
-    """Mute хийх"""
-    if not is_admin(update, update.message.from_user.id):
-        return update.message.reply_text("⛔️ Зөвхөн админ!")
+async def mute(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.message.from_user.id):
+        await update.message.reply_text("⛔️ Зөвхөн админ!")
+        return
     if update.message.reply_to_message:
         user_id = update.message.reply_to_message.from_user.id
-        context.bot.restrict_chat_member(
+        await context.bot.restrict_chat_member(
             update.effective_chat.id,
             user_id,
             ChatPermissions(can_send_messages=False)
         )
-        update.message.reply_text("🔇 Хэрэглэгчийг mute хийлээ.")
-        context.bot.send_message(LOG_CHAT_ID, f"🔇 {user_id} mute хийгдлээ.")
+        await update.message.reply_text("🔇 Хэрэглэгчийг mute хийлээ.")
+        await context.bot.send_message(LOG_CHAT_ID, f"🔇 {user_id} mute хийгдлээ.")
     else:
-        update.message.reply_text("Reply хийсэн хэрэглэгч байхгүй байна!")
+        await update.message.reply_text("Reply хийсэн хэрэглэгч байхгүй байна!")
 
-def unmute(update: Update, context: CallbackContext):
-    """Mute-г цуцлах"""
-    if not is_admin(update, update.message.from_user.id):
-        return update.message.reply_text("⛔️ Зөвхөн админ!")
+async def unmute(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.message.from_user.id):
+        await update.message.reply_text("⛔️ Зөвхөн админ!")
+        return
     if update.message.reply_to_message:
         user_id = update.message.reply_to_message.from_user.id
-        context.bot.restrict_chat_member(
+        await context.bot.restrict_chat_member(
             update.effective_chat.id,
             user_id,
             ChatPermissions(
@@ -121,32 +118,32 @@ def unmute(update: Update, context: CallbackContext):
                 can_add_web_page_previews=True
             )
         )
-        update.message.reply_text("🔊 Хэрэглэгчийн mute-г цуцаллаа.")
-        context.bot.send_message(LOG_CHAT_ID, f"🔊 {user_id} unmute хийгдлээ.")
+        await update.message.reply_text("🔊 Хэрэглэгчийн mute-г цуцаллаа.")
+        await context.bot.send_message(LOG_CHAT_ID, f"🔊 {user_id} unmute хийгдлээ.")
     else:
-        update.message.reply_text("Reply хийсэн хэрэглэгч байхгүй байна!")
+        await update.message.reply_text("Reply хийсэн хэрэглэгч байхгүй байна!")
 
 # =========================
 # Spam filter болон Topic хамгаалалт
 # =========================
 BAD_WORDS = ["sda", "http://", "sex", "casino", "bet", "xxx", "psda", "nude", "lalar", "glg", "gulug"]
 
-def filter_and_protect(update: Update, context: CallbackContext):
+async def filter_and_protect(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.lower()
     user_id = update.message.from_user.id
 
     # Админ бус хэрэглэгч rule болон welcome topic-д бичихийг устгах
-    if update.message.message_thread_id in [RULE_TOPIC_ID, WELCOME_TOPIC_ID] and not is_admin(update, user_id):
-        update.message.delete()
-        context.bot.send_message(LOG_CHAT_ID, f"🗑 Админ бус хэрэглэгч {update.message.from_user.first_name} topic-д бичсэн мессеж устгагдлаа.")
+    if update.message.message_thread_id in [RULE_TOPIC_ID, WELCOME_TOPIC_ID] and not await is_admin(update, user_id):
+        await update.message.delete()
+        await context.bot.send_message(LOG_CHAT_ID, f"🗑 Админ бус хэрэглэгч {update.message.from_user.first_name} topic-д бичсэн мессеж устгагдлаа.")
         return
 
     # Спам filter
     for bad in BAD_WORDS:
         if bad in text:
             try:
-                update.message.delete()
-                context.bot.send_message(LOG_CHAT_ID, f"🗑 Spam мессеж устгагдлаа: {update.message.from_user.first_name}")
+                await update.message.delete()
+                await context.bot.send_message(LOG_CHAT_ID, f"🗑 Spam мессеж устгагдлаа: {update.message.from_user.first_name}")
             except:
                 pass
             break
@@ -154,36 +151,34 @@ def filter_and_protect(update: Update, context: CallbackContext):
 # =========================
 # Auto-delete жишээ
 # =========================
-def auto_delete(update: Update, context: CallbackContext):
+async def auto_delete(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if "test" in update.message.text.lower():
-        context.bot.delete_message(update.effective_chat.id, update.message.message_id)
+        await context.bot.delete_message(update.effective_chat.id, update.message.message_id)
 
 # =========================
 # Main
 # =========================
 def main():
-    updater = Updater(TOKEN, use_context=True)
-    dp = updater.dispatcher
+    app = ApplicationBuilder().token(TOKEN).build()
 
     # Командууд
-    dp.add_handler(CommandHandler("start", start))
-    dp.add_handler(CommandHandler("ban", ban))
-    dp.add_handler(CommandHandler("unban", unban))
-    dp.add_handler(CommandHandler("mute", mute))
-    dp.add_handler(CommandHandler("unmute", unmute))
-    dp.add_handler(CommandHandler("rule", rule))
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("ban", ban))
+    app.add_handler(CommandHandler("unban", unban))
+    app.add_handler(CommandHandler("mute", mute))
+    app.add_handler(CommandHandler("unmute", unmute))
+    app.add_handler(CommandHandler("rule", rule))
 
     # Welcome
-    dp.add_handler(MessageHandler(Filters.status_update.new_chat_members, welcome))
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
 
     # Spam filter болон topic хамгаалалт
-    dp.add_handler(MessageHandler(Filters.text & ~Filters.command, filter_and_protect))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, filter_and_protect))
 
     # Auto-delete жишээ
-    dp.add_handler(MessageHandler(Filters.text & ~Filters.command, auto_delete))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, auto_delete))
 
-    updater.start_polling()
-    updater.idle()
+    app.run_polling()
 
 if __name__ == "__main__":
     main()
